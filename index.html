@@ -45,6 +45,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;borde
   <label class="chk"><input type="checkbox" id="beep" style="width:auto"> 音でも鳴らす</label>
 </div>
 
+<h2>診断（震えないとき用）</h2>
+<p class="note">押すと navigator.vibrate の戻り値などを表示する。true なのに震えない → 端末の設定かハード側。false → ブラウザが拒否。</p>
+<div class="bar">
+  <button id="d1">単発 500ms</button>
+  <button id="d2">パターン 200,100,200</button>
+</div>
+<pre id="diag" style="background:#0e1428;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;white-space:pre-wrap;margin:0">未実行</pre>
+
 <h2>ブラインドテスト</h2>
 <p class="note">ランダムに1つ鳴らすので、どれだったか当てる。画面を見ずに手のひらだけで判断するのがコツ。</p>
 <div class="bar">
@@ -106,7 +114,7 @@ function beep(seq){
 }
 function play(str){
   const seq=parse(str);if(!seq.length)return;
-  if(canVib){navigator.vibrate(0);navigator.vibrate(seq)}
+  if(canVib){navigator.vibrate(seq)}
   beep(seq);
 }
 function wave(str){
@@ -164,6 +172,16 @@ ch.addEventListener("click",e=>{
   }
   score();
 });
+
+const dg=document.getElementById("diag");
+function diagRun(p){
+  const ua=navigator.userActivation?("hasBeenActive="+navigator.userActivation.hasBeenActive+", isActive="+navigator.userActivation.isActive):"n/a";
+  let r="n/a";
+  try{r=navigator.vibrate(p)}catch(e){r="error: "+e.message}
+  dg.textContent="vibrate("+JSON.stringify(p)+") の戻り値: "+r+"\nvibrate が存在: "+canVib+"\nuserActivation: "+ua+"\nvisibility: "+document.visibilityState+"\nsecure context: "+window.isSecureContext+"\nUA: "+navigator.userAgent;
+}
+document.getElementById("d1").onclick=()=>diagRun(500);
+document.getElementById("d2").onclick=()=>diagRun([200,100,200]);
 render();score();
 }
 </script>

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>振動パターン判別テスト</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151c33;--ink:#e8ecff;--dim:#8b93b8;--acc:#5ef2c2;--bad:#ff6b8a;--line:#26304f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:24px;margin:8px 0 4px}h2{font-size:18px;margin:28px 0 8px}
+p.note{color:var(--dim);font-size:14px;margin:4px 0}
+.warn{background:#3a1d28;border:1px solid var(--bad);padding:10px 12px;border-radius:10px;font-size:14px;display:none}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button.pri{background:var(--acc);color:#05201a;border:0;font-weight:700}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input{font:16px ui-monospace,monospace;color:var(--ink);background:#0e1428;border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+.row{display:grid;grid-template-columns:7em minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.row input.name{font-family:inherit}
+.wave{grid-column:1/-1;height:14px;display:flex;gap:0;border-radius:3px;overflow:hidden;background:#0e1428}
+.wave span{height:100%}.wave .on{background:var(--acc)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+label.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--dim)}
+#choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+#choices button.ok{background:#164a3a;border-color:var(--acc)}#choices button.ng{background:#4a1626;border-color:var(--bad)}
+.big{font-size:40px;font-weight:700;line-height:1.1}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}td.n{text-align:right}
+#status{min-height:1.6em;color:var(--dim)}
+@media(max-width:520px){.row{grid-template-columns:minmax(0,1fr) auto auto}.row input.name{grid-column:1/-1}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>振動パターン判別テスト</h1>
+<p class="note">宇宙人の「振動語」が人に聞き分けられるかを試すためのツール。パターンは「振動ms, 休みms, 振動ms, …」の順にカンマ区切りで書く。</p>
+<div class="warn" id="warn">このブラウザは振動（navigator.vibrate）に対応していません。Android の Chrome で開いてください。下の「音でも鳴らす」をオンにすると、PC でも音で確認できます。</div>
+
+<h2>パターン一覧</h2>
+<div id="list"></div>
+<div class="bar">
+  <button id="add">＋ パターンを追加</button>
+  <button id="reset">初期セットに戻す</button>
+  <label class="chk"><input type="checkbox" id="beep" style="width:auto"> 音でも鳴らす</label>
+</div>
+
+<h2>ブラインドテスト</h2>
+<p class="note">ランダムに1つ鳴らすので、どれだったか当てる。画面を見ずに手のひらだけで判断するのがコツ。</p>
+<div class="bar">
+  <button class="pri" id="next">次の問題を鳴らす</button>
+  <button id="again">もう一度鳴らす</button>
+  <button id="clear">結果をリセット</button>
+</div>
+<div id="status">「次の問題を鳴らす」を押してスタート</div>
+<div id="choices"></div>
+
+<h2>結果</h2>
+<div class="bar" style="align-items:baseline;gap:20px">
+  <div><div class="big" id="acc">–</div><div class="note">正答率</div></div>
+  <div><div class="big" id="cnt">0</div><div class="note">回答数</div></div>
+</div>
+<h2 style="font-size:16px">取り違えが多いペア</h2>
+<p class="note">ここに多く出るペアは「似すぎ」。どちらかを作り直す候補。</p>
+<table><thead><tr><th>鳴った</th><th>答えた</th><th class="n">回数</th></tr></thead><tbody id="conf"><tr><td colspan="3" class="note">まだ取り違えはありません</td></tr></tbody></table>
+</main>
+
+<script>
+{
+const DEF=[
+  ["SYN（呼びかけ）","80,80,80,80,80"],
+  ["ACK（了解）","300"],
+  ["はい","60"],
+  ["いいえ","60,60,60,60,60"],
+  ["わたし","250,100,60"],
+  ["あなた","60,100,250"],
+  ["家","150,80,150"],
+  ["遠い","60,400,60"],
+  ["ありがとう","100,60,100,60,350"]
+];
+const KEY="vibe-test-patterns";
+let pats;
+try{pats=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(pats)||!pats.length)pats=DEF.map(a=>[...a]);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(pats))}catch(e){}};
+const parse=s=>s.split(/[,\s、]+/).map(Number).filter(n=>n>=0&&isFinite(n)).map(n=>Math.min(n,3000));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const canVib=typeof navigator.vibrate==="function";
+if(!canVib)document.getElementById("warn").style.display="block";
+
+let ac=null;
+function beep(seq){
+  if(!document.getElementById("beep").checked)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    let t=ac.currentTime+0.02;
+    seq.forEach((ms,i)=>{
+      if(i%2===0&&ms>0){
+        const o=ac.createOscillator(),g=ac.createGain();
+        o.frequency.value=180;o.type="square";g.gain.value=0.08;
+        o.connect(g).connect(ac.destination);o.start(t);o.stop(t+ms/1000);
+      }
+      t+=ms/1000;
+    });
+  }catch(e){}
+}
+function play(str){
+  const seq=parse(str);if(!seq.length)return;
+  if(canVib){navigator.vibrate(0);navigator.vibrate(seq)}
+  beep(seq);
+}
+function wave(str){
+  const seq=parse(str),tot=seq.reduce((a,b)=>a+b,0)||1;
+  return seq.map((ms,i)=>`<span class="${i%2===0?"on":""}" style="width:${ms/tot*100}%"></span>`).join("");
+}
+const list=document.getElementById("list");
+function render(){
+  list.innerHTML=pats.map((p,i)=>`<div class="row">
+    <input class="name" data-i="${i}" data-k="0" value="${esc(p[0])}" aria-label="名前">
+    <input data-i="${i}" data-k="1" value="${esc(p[1])}" inputmode="numeric" aria-label="パターン">
+    <button data-play="${i}">▶</button>
+    <button data-del="${i}" aria-label="削除">×</button>
+    <div class="wave" id="w${i}">${wave(p[1])}</div></div>`).join("");
+}
+list.addEventListener("input",e=>{
+  const t=e.target;if(t.dataset.i==null)return;
+  pats[t.dataset.i][t.dataset.k]=t.value;save();
+  if(t.dataset.k==="1")document.getElementById("w"+t.dataset.i).innerHTML=wave(t.value);
+});
+list.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.play!=null)play(pats[b.dataset.play][1]);
+  if(b.dataset.del!=null&&pats.length>2){pats.splice(+b.dataset.del,1);save();render();resetQuiz()}
+});
+document.getElementById("add").onclick=()=>{pats.push(["新しい単語","100,100,100"]);save();render()};
+document.getElementById("reset").onclick=()=>{pats=DEF.map(a=>[...a]);save();render();resetQuiz()};
+
+// quiz
+let cur=-1,answered=true,total=0,right=0,conf={};
+const st=document.getElementById("status"),ch=document.getElementById("choices");
+function resetQuiz(){cur=-1;answered=true;total=0;right=0;conf={};ch.innerHTML="";st.textContent="「次の問題を鳴らす」を押してスタート";score()}
+function score(){
+  document.getElementById("acc").textContent=total?Math.round(right/total*100)+"%":"–";
+  document.getElementById("cnt").textContent=total;
+  const rows=Object.entries(conf).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  document.getElementById("conf").innerHTML=rows.length?rows.map(([k,v])=>{const [a,b]=k.split("\u0000");return `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td class="n">${v}</td></tr>`}).join(""):'<tr><td colspan="3" class="note">まだ取り違えはありません</td></tr>';
+}
+document.getElementById("next").onclick=()=>{
+  let n;do{n=Math.floor(Math.random()*pats.length)}while(pats.length>1&&n===cur&&Math.random()<0.7);
+  cur=n;answered=false;play(pats[cur][1]);
+  st.textContent="どれだった？";
+  ch.innerHTML=pats.map((p,i)=>`<button data-a="${i}">${esc(p[0])}</button>`).join("");
+};
+document.getElementById("again").onclick=()=>{if(cur>=0)play(pats[cur][1])};
+document.getElementById("clear").onclick=resetQuiz;
+ch.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b||answered)return;
+  answered=true;total++;const a=+b.dataset.a;
+  if(a===cur){right++;b.classList.add("ok");st.textContent="正解！"}
+  else{
+    b.classList.add("ng");ch.querySelector(`[data-a="${cur}"]`).classList.add("ok");
+    st.textContent=`ハズレ。正解は「${pats[cur][0]}」`;
+    const k=pats[cur][0]+"\u0000"+pats[a][0];conf[k]=(conf[k]||0)+1;
+  }
+  score();
+});
+render();score();
+}
+</script>
+</body>
+</html>
